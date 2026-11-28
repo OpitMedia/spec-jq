@@ -1,18 +1,28 @@
-// L07-iterate: iteration, `.[]` over arrays and objects. Its row is in DESIGN.md "Leaves". The seed's stub:
-// everything it registers and exports throws this leaf's not-implemented JqError; the leaf's pull request replaces
-// it whole.
-
-import { notImplemented } from '../core/errors.js';
+import { JqError } from '../core/errors.js';
+import { evaluate } from '../core/eval.js';
+import { describe } from '../core/messages.js';
 import { defineNode, defineSyntax } from '../core/registry.js';
+import { isObject } from '../core/value.js';
 
-const LEAF = 'L07-iterate';
-const stub = () => notImplemented(LEAF);
-
-defineSyntax('postfix', '[]', stub);
-defineNode('Iterate', stub);
-
-// entriesOf(value): the [key, value] pairs `.[]` walks, in order (an array's keys are its indices); jq's error for a
-// value that cannot be iterated.
-export function entriesOf() {
-  return notImplemented(LEAF);
+export function* entriesOf(value) {
+  if (Array.isArray(value)) {
+    yield* value.entries();
+  } else if (isObject(value)) {
+    for (const key of Object.keys(value)) yield [key, value[key]];
+  } else {
+    throw new JqError('Cannot iterate over ' + describe(value));
+  }
 }
+
+defineSyntax('postfix', '[]', (parser, target) => {
+  const node = { kind: 'Iterate', target };
+  if (parser.accept('?')) node.optional = true;
+  return node;
+});
+
+defineNode('Iterate', function* (node, input, env) {
+  for (const value of evaluate(node.target, input, env)) {
+    if (node.optional && !Array.isArray(value) && !isObject(value)) continue;
+    for (const [, item] of entriesOf(value)) yield item;
+  }
+});
