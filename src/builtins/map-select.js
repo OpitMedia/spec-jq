@@ -1,21 +1,48 @@
-// L20-map-select: the builtins map(f), select(f) and the type selectors arrays, objects, iterables, booleans,
-// numbers, strings, nulls, values and scalars. Its row is in DESIGN.md "Leaves". The seed's stub: everything it
-// registers throws this leaf's not-implemented JqError; the leaf's pull request replaces it whole.
-
-import { notImplemented } from '../core/errors.js';
+import { evaluate } from '../core/eval.js';
 import { defineBuiltin } from '../core/registry.js';
+import { truthy, typeOf } from '../core/value.js';
 
-const LEAF = 'L20-map-select';
-const stub = () => notImplemented(LEAF);
+const elements = { kind: 'Iterate', target: { kind: 'Identity' } };
 
-defineBuiltin({ name: 'map', arity: 1, fn: stub });
-defineBuiltin({ name: 'select', arity: 1, fn: stub });
-defineBuiltin({ name: 'arrays', arity: 0, fn: stub });
-defineBuiltin({ name: 'objects', arity: 0, fn: stub });
-defineBuiltin({ name: 'iterables', arity: 0, fn: stub });
-defineBuiltin({ name: 'booleans', arity: 0, fn: stub });
-defineBuiltin({ name: 'numbers', arity: 0, fn: stub });
-defineBuiltin({ name: 'strings', arity: 0, fn: stub });
-defineBuiltin({ name: 'nulls', arity: 0, fn: stub });
-defineBuiltin({ name: 'values', arity: 0, fn: stub });
-defineBuiltin({ name: 'scalars', arity: 0, fn: stub });
+function* map(input, [filter], env) {
+  const output = [];
+  for (const element of evaluate(elements, input, env)) {
+    for (const result of evaluate(filter.node, element, filter.env)) output.push(result);
+  }
+  yield output;
+}
+
+function* select(input, [condition]) {
+  for (const result of evaluate(condition.node, input, condition.env)) {
+    if (truthy(result)) yield input;
+  }
+}
+
+function isIterable(type) {
+  return type === 'array' || type === 'object';
+}
+
+const selectors = {
+  arrays: (type) => type === 'array',
+  objects: (type) => type === 'object',
+  iterables: isIterable,
+  booleans: (type) => type === 'boolean',
+  numbers: (type) => type === 'number',
+  strings: (type) => type === 'string',
+  nulls: (type) => type === 'null',
+  values: (type) => type !== 'null',
+  scalars: (type) => !isIterable(type),
+};
+
+for (const [name, matches] of Object.entries(selectors)) {
+  defineBuiltin({
+    name,
+    arity: 0,
+    *gen(input) {
+      if (matches(typeOf(input))) yield input;
+    },
+  });
+}
+
+defineBuiltin({ name: 'map', arity: 1, gen: map });
+defineBuiltin({ name: 'select', arity: 1, gen: select });
